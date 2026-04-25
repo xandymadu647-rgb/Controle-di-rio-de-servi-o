@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diário de Serviço - Sistema de Gestão</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --danger: #ef4444;
+            --bg: #f1f5f9;
+        }
+
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg); padding: 20px; }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        /* Estilos do Formulário */
+        .grid-form {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            background: #f8fafc;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        .input-group { display: flex; flex-direction: column; }
+        label { font-size: 12px; font-weight: bold; color: #64748b; margin-bottom: 4px; }
+        input { padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px; }
+
+        /* Botões */
+        .btn-group { display: flex; gap: 10px; margin-bottom: 20px; }
+        button { 
+            padding: 12px 20px; border-radius: 6px; cursor: pointer; 
+            font-weight: bold; border: none; transition: 0.2s;
+        }
+        .btn-add { background: var(--primary); color: white; }
+        .btn-print { background: #334155; color: white; }
+        .btn-delete { background: #fee2e2; color: var(--danger); padding: 5px 10px; font-size: 11px; }
+
+        /* Tabela */
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+        th { background: #f8fafc; text-transform: uppercase; font-size: 12px; }
+
+        .total-box {
+            margin-top: 20px; padding: 20px; background: #f0fdf4;
+            border-radius: 8px; text-align: right; border: 1px solid #bbf7d0;
+        }
+        .total-val { font-size: 24px; font-weight: 800; color: #166534; }
+
+        /* --- CONFIGURAÇÃO PARA PDF / IMPRESSÃO --- */
+        @media print {
+            /* Esconde tudo que não deve sair no PDF */
+            .no-print, button, .btn-delete, .grid-form {
+                display: none !important;
+            }
+            
+            body { background: white; padding: 0; }
+            .container { box-shadow: none; width: 100%; max-width: 100%; }
+            
+            /* Tabela bonita no papel */
+            table { border: 1px solid #000; }
+            th { background-color: #eee !important; color: black; border-bottom: 2px solid #000; }
+            td { border-bottom: 1px solid #ccc; }
+            
+            .total-box { 
+                background: white !important; 
+                border: 2px solid #000; 
+                color: black; 
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 class="no-print">📋 Controle de Diário</h2>
+    
+    <div class="no-print">
+        <form id="servicoForm" class="grid-form">
+            <div class="input-group"><label>Cliente</label><input type="text" id="cliente" required></div>
+            <div class="input-group"><label>Serviço</label><input type="text" id="servico" required></div>
+            <div class="input-group"><label>Produto</label><input type="text" id="produto"></div>
+            <div class="input-group"><label>Valor (R$)</label><input type="number" id="valor" step="0.01" required></div>
+            <div class="input-group"><label>Data</label><input type="date" id="data" required></div>
+            <div class="input-group"><label>Hora</label><input type="time" id="hora" required></div>
+        </form>
+        
+        <div class="btn-group">
+            <button class="btn-add" onclick="adicionar()">+ Adicionar Registro</button>
+            <button class="btn-print" onclick="imprimirPDF()">🖨️ Gerar PDF / Imprimir</button>
+        </div>
+    </div>
+
+    <div id="areaImpressao">
+        <center><h1 class="only-print" style="display:none;">RELATÓRIO DE SERVIÇOS</h1></center>
+        <table>
+            <thead>
+                <tr>
+                    <th>Data/Hora</th>
+                    <th>Cliente</th>
+                    <th>Serviço</th>
+                    <th>Produto</th>
+                    <th>Valor</th>
+                    <th class="no-print">Ações</th>
+                </tr>
+            </thead>
+            <tbody id="tabelaCorpo"></tbody>
+        </table>
+
+        <div class="total-box">
+            <small>TOTAL GERAL</small><br>
+            <span class="total-val" id="totalGeral">R$ 0,00</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    let dados = [];
+    const grana = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+    function adicionar() {
+        const item = {
+            id: Date.now(),
+            cliente: document.getElementById('cliente').value,
+            servico: document.getElementById('servico').value,
+            produto: document.getElementById('produto').value || '-',
+            valor: parseFloat(document.getElementById('valor').value),
+            data: document.getElementById('data').value,
+            hora: document.getElementById('hora').value
+        };
+
+        if(!item.cliente || isNaN(item.valor)) return alert("Preencha os campos!");
+
+        dados.push(item);
+        atualizarLayout();
+        document.getElementById('servicoForm').reset();
+    }
+
+    function excluir(id) {
+        dados = dados.filter(d => d.id !== id);
+        atualizarLayout();
+    }
+
+    function atualizarLayout() {
+        const corpo = document.getElementById('tabelaCorpo');
+        corpo.innerHTML = '';
+        let soma = 0;
+
+        dados.forEach(d => {
+            soma += d.valor;
+            corpo.innerHTML += `
+                <tr>
+                    <td>${d.data.split('-').reverse().join('/')} ${d.hora}</td>
+                    <td>${d.cliente}</td>
+                    <td>${d.servico}</td>
+                    <td>${d.produto}</td>
+                    <td>${grana.format(d.valor)}</td>
+                    <td class="no-print"><button class="btn-delete" onclick="excluir(${d.id})">Excluir</button></td>
+                </tr>
+            `;
+        });
+        document.getElementById('totalGeral').innerText = grana.format(soma);
+    }
+
+    function imprimirPDF() {
+        // Chama o comando de impressão do sistema
+        window.print();
+    }
+</script>
+
+</body>
+</html>
